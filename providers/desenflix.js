@@ -4,9 +4,10 @@ var SITE = 'https://desenflix.online';
 var BYSE_DEFAULT = 'https://byseraguci.com';
 var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-var POW_LR = 2654435761;
-var POW_HR = 2246822519;
+var POW_LR = -1640531535;
+var POW_HR = -2048144777;
 var POW_MASK = 511;
+var POW_PRE_CODE = '000000000000';
 var powBuf = new Int32Array(512);
 var powDigs = new Uint8Array(12);
 var imul = Math.imul || function (a, b) {
@@ -291,7 +292,7 @@ function powPreState(pfx) {
 }
 
 function powWord0(st, num) {
-  var a = st[0], b = st[1], c = st[2], d = st[3], t, i, k, x, v;
+  var a = st[0], b = st[1], c = st[2], d = st[3], t, i, k, x, v, nv;
   var buf = powBuf;
   var dg = powDigs;
   var m32 = imul;
@@ -323,17 +324,27 @@ function powWord0(st, num) {
     buf[i] = a ^ c;
   }
   for (k = 0; k < 2; k++) {
-    for (i = 0; i < 512; i++) {
-      v = buf[i];
+    v = buf[0];
+    for (i = 0; i < 511; i++) {
+      nv = buf[i + 1];
       x = (v + buf[v & 511]) | 0;
-      x = ((x << 13) | (x >>> 19)) ^ m32(buf[(i + 1) & 511], lr);
+      x = ((x << 13) | (x >>> 19)) ^ m32(nv, lr);
       buf[i] = x;
+      v = nv;
       a ^= x;
       a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
       c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
       a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
       c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
     }
+    x = (v + buf[v & 511]) | 0;
+    x = ((x << 13) | (x >>> 19)) ^ m32(buf[0], lr);
+    buf[511] = x;
+    a ^= x;
+    a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
+    c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
+    a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
+    c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
   }
   a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
   c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
@@ -352,13 +363,13 @@ function solvePow(nonce, difficulty, maxMs) {
   var diff = Number(difficulty || 0);
   if (!nonce || diff <= 0) return '0';
   if (diff > 24) return null;
-  var limit = (maxMs && maxMs > 0) ? maxMs : 9500;
+  var limit = (maxMs && maxMs > 0) ? maxMs : 12000;
   var st = powPreState(nonce + ':');
   var shift = 32 - diff;
   var t0 = Date.now();
   for (var n = 0; n < 350000; n++) {
     if ((powWord0(st, n) >>> shift) === 0) return String(n);
-    if ((n & 511) === 511 && (Date.now() - t0) > limit) return null;
+    if ((n & 255) === 255 && (Date.now() - t0) > limit) return null;
   }
   return null;
 }
@@ -739,7 +750,7 @@ function postPlayback(origin, code, token) {
   });
 }
 
-function acquirePowToken(origin, code, deadline) {
+function requestPowChallenge(origin, code) {
   var h = byseHeaders(origin, code, '');
   h['Content-Type'] = 'application/json';
   var base = origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha';
@@ -749,34 +760,56 @@ function acquirePowToken(origin, code, deadline) {
     body: '{}'
   }).then(function (r) {
     var cap = r.data;
-    if (!r.ok || !cap || !cap.pow_nonce || !cap.pow_token) return '';
-    var maxPowMs = deadline ? Math.min(10500, Math.max(2000, deadline - Date.now() - 1800)) : 9500;
-    var sol = solvePow(cap.pow_nonce, cap.pow_difficulty, maxPowMs);
+    if (!r.ok || !cap || !cap.pow_nonce || !cap.pow_token) return null;
+    return { origin: origin, code: code, base: base, headers: h, cap: cap };
+  });
+}
+
+function yieldTick() {
+  if (typeof setTimeout === 'function') {
+    return new Promise(function (resolve) { setTimeout(resolve, 0); });
+  }
+  return Promise.resolve();
+}
+
+function verifyPowChallenge(ch, deadline, doYield) {
+  if (!ch || !ch.cap) return Promise.resolve('');
+  var start = doYield ? yieldTick() : Promise.resolve();
+  return start.then(function () {
+    var maxPowMs = deadline ? Math.max(2000, deadline - Date.now() - 1100) : 12000;
+    var sol = solvePow(ch.cap.pow_nonce, ch.cap.pow_difficulty, maxPowMs);
     if (sol === null) return '';
-    return fetchJson(base + '/verify', {
+    return fetchJson(ch.base + '/verify', {
       method: 'POST',
-      headers: h,
-      body: JSON.stringify({ pow_token: cap.pow_token, solution: sol })
+      headers: ch.headers,
+      body: JSON.stringify({ pow_token: ch.cap.pow_token, solution: sol })
     }).then(function (vr) {
       var vd = vr.data;
       if (!vr.ok || !vd || vd.status !== 'ok' || !vd.token) return '';
-      var expSec = Number(vd.expires_in || cap.expires_in || 1200);
+      var expSec = Number(vd.expires_in || ch.cap.expires_in || 1200);
       cachedToken = { token: vd.token, exp: Date.now() + Math.max(60, expSec - 60) * 1000 };
       return vd.token;
     });
   });
 }
 
-function resolveByseSources(embed, deadline) {
+function acquirePowToken(origin, code, deadline) {
+  return requestPowChallenge(origin, code).then(function (ch) {
+    return verifyPowChallenge(ch, deadline, false);
+  });
+}
+
+function resolveByseSources(embed, deadline, preToken) {
   var origin = embed.origin || BYSE_DEFAULT;
   var code = embed.code;
-  var tok = (cachedToken.token && Date.now() < cachedToken.exp) ? cachedToken.token : '';
+  var tok = preToken || ((cachedToken.token && Date.now() < cachedToken.exp) ? cachedToken.token : '');
   var run;
 
   if (tok) {
     run = postPlayback(origin, code, tok).then(function (res) {
       if (res.ok && res.data) return res.data;
       cachedToken = { token: '', exp: 0 };
+      if (deadline && (deadline - Date.now()) < 2500) return null;
       return acquirePowToken(origin, code, deadline).then(function (newTok) {
         if (!newTok) return null;
         return postPlayback(origin, code, newTok).then(function (res2) {
@@ -785,6 +818,7 @@ function resolveByseSources(embed, deadline) {
       });
     });
   } else {
+    if (deadline && (deadline - Date.now()) < 2500) return Promise.resolve([]);
     run = acquirePowToken(origin, code, deadline).then(function (newTok) {
       if (!newTok) return null;
       return postPlayback(origin, code, newTok).then(function (res2) {
@@ -809,7 +843,7 @@ function detectQuality(src, origin, deadline) {
   var q = String(src.quality || src.label || '').toLowerCase();
   var fallback = q === 'x' ? '1080p' : (q === 'h' ? 'HD' : (q === 'n' ? '480p' : (q === 'l' ? '360p' : 'Auto')));
   if (!src.url || src.url.indexOf('.m3u8') < 0) return Promise.resolve(fallback);
-  if (deadline && (deadline - Date.now()) < 2200) return Promise.resolve(fallback);
+  if (deadline && (deadline - Date.now()) < 1600) return Promise.resolve(fallback);
   return fetchText(src.url, { headers: { 'User-Agent': UA, 'Referer': origin + '/' } }).then(function (r) {
     if (!r.ok || r.text.indexOf('#EXTM3U') < 0) return fallback;
     var maxW = 0;
@@ -835,15 +869,24 @@ function getStreams(tmdbId, mediaType, seasonNum, episodeNum) {
   var isMovie = String(mediaType || '').toLowerCase() === 'movie';
   var wantS = Number(seasonNum || 1);
   var wantE = Number(episodeNum || 1);
-  var deadline = Date.now() + 13500;
+  var deadline = Date.now() + 14200;
+  var warmTok = (cachedToken.token && Date.now() < cachedToken.exp) ? cachedToken.token : '';
+  var capP = warmTok ? Promise.resolve(null) : requestPowChallenge(BYSE_DEFAULT, POW_PRE_CODE);
 
   return resolveMeta(tmdbId, isMovie).then(function (meta) {
     if (!meta) return [];
-    return findBestPageHtml(meta, isMovie, deadline).then(function (html) {
+    var pageP = findBestPageHtml(meta, isMovie, deadline);
+    var tokP = warmTok
+      ? Promise.resolve(warmTok)
+      : capP.then(function (ch) { return verifyPowChallenge(ch, deadline, true); });
+
+    return Promise.all([pageP, tokP]).then(function (pair) {
+      var html = pair[0];
+      var tok = pair[1];
       if (!html) return [];
       var embed = isMovie ? extractMovieEmbed(html) : extractEpisodeEmbed(html, wantS, wantE);
       if (!embed) return [];
-      return resolveByseSources(embed, deadline).then(function (sources) {
+      return resolveByseSources(embed, deadline, tok).then(function (sources) {
         if (!sources.length) return [];
         var valid = sources.filter(function (s) { return s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url); });
         return Promise.all(valid.map(function (src) {
