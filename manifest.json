@@ -1,13 +1,13 @@
 {
   "name": "DesenFlix repo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Romanian dubbed animated movies and series from desenflix.online",
   "scrapers": [
     {
       "id": "desenflix",
       "name": "DesenFlix",
       "description": "Romanian dubbed cartoons and animated movies (ad-free HLS)",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "mariancabodia-wq",
       "supportedTypes": [
         "movie",

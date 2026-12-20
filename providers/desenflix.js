@@ -7,7 +7,8 @@ var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, l
 var POW_LR = 2654435761;
 var POW_HR = 2246822519;
 var POW_MASK = 511;
-var powBuf = new Uint32Array(512);
+var powBuf = new Int32Array(512);
+var powDigs = new Uint8Array(12);
 var imul = Math.imul || function (a, b) {
   var ah = (a >>> 16) & 0xffff;
   var al = a & 0xffff;
@@ -291,9 +292,18 @@ function powPreState(pfx) {
 
 function powWord0(st, num) {
   var a = st[0], b = st[1], c = st[2], d = st[3], t, i, k, x, v;
-  var ns = String(num);
-  for (i = 0; i < ns.length; i++) {
-    a = (a + (ns.charCodeAt(i) & 255)) | 0; a = (a << 7) | (a >>> 25);
+  var buf = powBuf;
+  var dg = powDigs;
+  var m32 = imul;
+  var lr = POW_LR;
+  var hr = POW_HR;
+  var n = num, dl = 0;
+  do {
+    dg[dl++] = 48 + (n % 10);
+    n = (n / 10) | 0;
+  } while (n > 0);
+  for (i = dl - 1; i >= 0; i--) {
+    a = (a + dg[i]) | 0; a = (a << 7) | (a >>> 25);
     a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
     c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
     a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
@@ -310,14 +320,14 @@ function powWord0(st, num) {
     c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
     a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
     c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-    powBuf[i] = a ^ c;
+    buf[i] = a ^ c;
   }
   for (k = 0; k < 2; k++) {
     for (i = 0; i < 512; i++) {
-      v = powBuf[i];
-      x = (v + powBuf[v & POW_MASK]) | 0;
-      x = ((x << 13) | (x >>> 19)) ^ imul(powBuf[(i + 1) & POW_MASK], POW_LR);
-      powBuf[i] = x;
+      v = buf[i];
+      x = (v + buf[v & 511]) | 0;
+      x = ((x << 13) | (x >>> 19)) ^ m32(buf[(i + 1) & 511], lr);
+      buf[i] = x;
       a ^= x;
       a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
       c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
@@ -331,23 +341,24 @@ function powWord0(st, num) {
   c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
   var s = a;
   for (i = 0; i < 64; i++) {
-    v = powBuf[i];
+    v = buf[i];
     s = (s + v) | 0;
-    s = ((s << 5) | (s >>> 27)) ^ imul(v, POW_HR);
+    s = ((s << 5) | (s >>> 27)) ^ m32(v, hr);
   }
   return (s ^ c) >>> 0;
 }
 
-function solvePow(nonce, difficulty) {
+function solvePow(nonce, difficulty, maxMs) {
   var diff = Number(difficulty || 0);
   if (!nonce || diff <= 0) return '0';
   if (diff > 24) return null;
+  var limit = (maxMs && maxMs > 0) ? maxMs : 9500;
   var st = powPreState(nonce + ':');
   var shift = 32 - diff;
   var t0 = Date.now();
   for (var n = 0; n < 350000; n++) {
     if ((powWord0(st, n) >>> shift) === 0) return String(n);
-    if ((n & 1023) === 1023 && (Date.now() - t0) > 9500) return null;
+    if ((n & 511) === 511 && (Date.now() - t0) > limit) return null;
   }
   return null;
 }
@@ -420,10 +431,12 @@ function extractYear(s) {
 
 function lookupWikidata(tmdbId, isMovie) {
   var prop = isMovie ? 'P4947' : 'P4983';
-  var q = 'SELECT ?imdb ?en ?ro WHERE { ?item wdt:' + prop + ' "' + tmdbId + '". ' +
+  var dp = isMovie ? 'P577' : 'P580';
+  var q = 'SELECT ?imdb ?en ?ro (MIN(YEAR(?dt)) AS ?yr) WHERE { ?item wdt:' + prop + ' "' + tmdbId + '". ' +
     'OPTIONAL { ?item wdt:P345 ?imdb. } ' +
     'OPTIONAL { ?item rdfs:label ?en. FILTER(LANG(?en)="en") } ' +
-    'OPTIONAL { ?item rdfs:label ?ro. FILTER(LANG(?ro)="ro") } } LIMIT 1';
+    'OPTIONAL { ?item rdfs:label ?ro. FILTER(LANG(?ro)="ro") } ' +
+    'OPTIONAL { ?item wdt:' + dp + ' ?dt. } } GROUP BY ?imdb ?en ?ro LIMIT 1';
   var url = 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q);
   return fetchJson(url, {
     headers: { 'User-Agent': 'nuvio-desenflix/1.0', 'Accept': 'application/sparql-results+json' }
@@ -433,7 +446,8 @@ function lookupWikidata(tmdbId, isMovie) {
     return {
       imdbId: (b.imdb && b.imdb.value) ? b.imdb.value : '',
       enTitle: (b.en && b.en.value) ? b.en.value : '',
-      roTitle: (b.ro && b.ro.value) ? b.ro.value : ''
+      roTitle: (b.ro && b.ro.value) ? b.ro.value : '',
+      year: (b.yr && b.yr.value) ? (parseInt(b.yr.value, 10) || 0) : 0
     };
   });
 }
@@ -483,23 +497,38 @@ function resolveMeta(rawId, isMovie) {
     var imdbId = wd ? wd.imdbId : '';
     var enTitle = wd ? wd.enTitle : '';
     var roTitle = wd ? wd.roTitle : '';
+    var wdYear = wd ? wd.year : 0;
+    var fastTitle = enTitle || roTitle || '';
+    if (fastTitle && wdYear) {
+      return {
+        tmdbId: tmdbId,
+        imdbId: imdbId || '',
+        title: fastTitle,
+        year: wdYear,
+        titles: uniqueStrings([
+          fastTitle,
+          enTitle,
+          roTitle,
+          fastTitle.indexOf(':') > 0 ? fastTitle.split(':')[0] : ''
+        ])
+      };
+    }
     var ensureImdb = imdbId ? Promise.resolve(imdbId) : lookupArmFallback(tmdbId, isMovie);
     return ensureImdb.then(function (finalImdb) {
       return lookupCinemeta(finalImdb, isMovie).then(function (cm) {
-        var mainTitle = (cm && cm.name) || enTitle || roTitle || '';
+        var mainTitle = (cm && cm.name) || fastTitle || '';
         if (!mainTitle) return null;
-        var titles = uniqueStrings([
-          mainTitle,
-          enTitle,
-          roTitle,
-          mainTitle.indexOf(':') > 0 ? mainTitle.split(':')[0] : ''
-        ]);
         return {
           tmdbId: tmdbId,
           imdbId: finalImdb || '',
           title: mainTitle,
-          year: (cm && cm.year) || 0,
-          titles: titles
+          year: (cm && cm.year) || wdYear || 0,
+          titles: uniqueStrings([
+            mainTitle,
+            enTitle,
+            roTitle,
+            mainTitle.indexOf(':') > 0 ? mainTitle.split(':')[0] : ''
+          ])
         };
       });
     });
@@ -567,11 +596,22 @@ function inspectPageIds(html) {
   return { tmdb: tmdb, imdb: imdb };
 }
 
-function findBestPageHtml(meta, isMovie) {
+function checkPageMatch(cand, html, meta) {
+  if (!html) return { exact: false, fallback: false };
+  var ids = inspectPageIds(html);
+  var tmdbMatch = meta.tmdbId && ids.tmdb.indexOf(meta.tmdbId) >= 0;
+  var imdbMatch = meta.imdbId && ids.imdb.indexOf(meta.imdbId) >= 0;
+  if (tmdbMatch || imdbMatch) return { exact: true, fallback: true };
+  var tmdbConflict = meta.tmdbId && ids.tmdb.length > 0 && ids.tmdb.indexOf(meta.tmdbId) < 0;
+  var imdbConflict = meta.imdbId && ids.imdb.length > 0 && ids.imdb.indexOf(meta.imdbId) < 0;
+  return { exact: false, fallback: (!tmdbConflict && !imdbConflict && cand.score >= 100) };
+}
+
+function findBestPageHtml(meta, isMovie, deadline) {
   var queries = meta.titles.slice(0, 2);
   var reqs = queries.map(function (q) {
     var url = SITE + '/wp-json/wp/v2/posts?search=' + encodeURIComponent(q) +
-      '&per_page=10&_fields=id,slug,link,title,dfx_media,dfx_tmdb';
+      '&per_page=10&_fields=id,slug,link,title,dfx_media';
     return fetchJson(url, { headers: { 'User-Agent': UA, 'Referer': SITE + '/' } });
   });
 
@@ -592,31 +632,26 @@ function findBestPageHtml(meta, isMovie) {
     if (!cands.length) return null;
     cands.sort(function (x, y) { return y.score - x.score; });
 
-    var top = cands.slice(0, 3);
-    return Promise.all(top.map(function (c) {
-      return fetchText(c.post.link, { headers: { 'User-Agent': UA, 'Referer': SITE + '/' } }).then(function (res) {
-        return { cand: c, html: res.ok ? res.text : '' };
+    var first = cands[0];
+    return fetchText(first.post.link, { headers: { 'User-Agent': UA, 'Referer': SITE + '/' } }).then(function (res) {
+      var h0 = res.ok ? res.text : '';
+      var m0 = checkPageMatch(first, h0, meta);
+      if (m0.exact) return h0;
+      var fb = m0.fallback ? h0 : null;
+      var rest = cands.slice(1, 3);
+      if (!rest.length || (deadline && (deadline - Date.now()) < 3000)) return fb;
+      return Promise.all(rest.map(function (c) {
+        return fetchText(c.post.link, { headers: { 'User-Agent': UA, 'Referer': SITE + '/' } }).then(function (r) {
+          return { cand: c, html: r.ok ? r.text : '' };
+        });
+      })).then(function (pages) {
+        for (var k = 0; k < pages.length; k++) {
+          var mk = checkPageMatch(pages[k].cand, pages[k].html, meta);
+          if (mk.exact) return pages[k].html;
+          if (!fb && mk.fallback) fb = pages[k].html;
+        }
+        return fb;
       });
-    })).then(function (pages) {
-      var exact = null;
-      var fallback = null;
-      for (var k = 0; k < pages.length; k++) {
-        var html = pages[k].html;
-        if (!html) continue;
-        var ids = inspectPageIds(html);
-        var tmdbMatch = meta.tmdbId && ids.tmdb.indexOf(meta.tmdbId) >= 0;
-        var imdbMatch = meta.imdbId && ids.imdb.indexOf(meta.imdbId) >= 0;
-        if (tmdbMatch || imdbMatch) {
-          exact = html;
-          break;
-        }
-        var tmdbConflict = meta.tmdbId && ids.tmdb.length > 0 && ids.tmdb.indexOf(meta.tmdbId) < 0;
-        var imdbConflict = meta.imdbId && ids.imdb.length > 0 && ids.imdb.indexOf(meta.imdbId) < 0;
-        if (!tmdbConflict && !imdbConflict && !fallback && pages[k].cand.score >= 100) {
-          fallback = html;
-        }
-      }
-      return exact || fallback || null;
     });
   });
 }
@@ -704,7 +739,7 @@ function postPlayback(origin, code, token) {
   });
 }
 
-function acquirePowToken(origin, code) {
+function acquirePowToken(origin, code, deadline) {
   var h = byseHeaders(origin, code, '');
   h['Content-Type'] = 'application/json';
   var base = origin + '/api/videos/' + encodeURIComponent(code) + '/embed/captcha';
@@ -715,7 +750,8 @@ function acquirePowToken(origin, code) {
   }).then(function (r) {
     var cap = r.data;
     if (!r.ok || !cap || !cap.pow_nonce || !cap.pow_token) return '';
-    var sol = solvePow(cap.pow_nonce, cap.pow_difficulty);
+    var maxPowMs = deadline ? Math.min(10500, Math.max(2000, deadline - Date.now() - 1800)) : 9500;
+    var sol = solvePow(cap.pow_nonce, cap.pow_difficulty, maxPowMs);
     if (sol === null) return '';
     return fetchJson(base + '/verify', {
       method: 'POST',
@@ -731,24 +767,33 @@ function acquirePowToken(origin, code) {
   });
 }
 
-function resolveByseSources(embed) {
+function resolveByseSources(embed, deadline) {
   var origin = embed.origin || BYSE_DEFAULT;
   var code = embed.code;
   var tok = (cachedToken.token && Date.now() < cachedToken.exp) ? cachedToken.token : '';
+  var run;
 
-  return postPlayback(origin, code, tok).then(function (res) {
-    if (res.ok && res.data) return res.data;
-    if (res.status === 428 || res.status === 401 || res.status === 403 || !res.ok) {
-      if (tok) cachedToken = { token: '', exp: 0 };
-      return acquirePowToken(origin, code).then(function (newTok) {
+  if (tok) {
+    run = postPlayback(origin, code, tok).then(function (res) {
+      if (res.ok && res.data) return res.data;
+      cachedToken = { token: '', exp: 0 };
+      return acquirePowToken(origin, code, deadline).then(function (newTok) {
         if (!newTok) return null;
         return postPlayback(origin, code, newTok).then(function (res2) {
           return (res2.ok && res2.data) ? res2.data : null;
         });
       });
-    }
-    return null;
-  }).then(function (payload) {
+    });
+  } else {
+    run = acquirePowToken(origin, code, deadline).then(function (newTok) {
+      if (!newTok) return null;
+      return postPlayback(origin, code, newTok).then(function (res2) {
+        return (res2.ok && res2.data) ? res2.data : null;
+      });
+    });
+  }
+
+  return run.then(function (payload) {
     if (!payload) return [];
     var decoded = null;
     try {
@@ -760,23 +805,27 @@ function resolveByseSources(embed) {
   });
 }
 
-function detectQuality(src, origin) {
+function detectQuality(src, origin, deadline) {
   var q = String(src.quality || src.label || '').toLowerCase();
   var fallback = q === 'x' ? '1080p' : (q === 'h' ? 'HD' : (q === 'n' ? '480p' : (q === 'l' ? '360p' : 'Auto')));
   if (!src.url || src.url.indexOf('.m3u8') < 0) return Promise.resolve(fallback);
+  if (deadline && (deadline - Date.now()) < 2200) return Promise.resolve(fallback);
   return fetchText(src.url, { headers: { 'User-Agent': UA, 'Referer': origin + '/' } }).then(function (r) {
     if (!r.ok || r.text.indexOf('#EXTM3U') < 0) return fallback;
+    var maxW = 0;
     var maxH = 0;
-    var re = /RESOLUTION=\d+x(\d+)/gi;
+    var re = /RESOLUTION=(\d+)x(\d+)/gi;
     var m;
     while ((m = re.exec(r.text)) !== null) {
-      var h = Number(m[1]);
+      var w = Number(m[1]);
+      var h = Number(m[2]);
+      if (w > maxW) maxW = w;
       if (h > maxH) maxH = h;
     }
-    if (maxH >= 2000) return '4K';
-    if (maxH >= 1000) return '1080p';
-    if (maxH >= 700) return '720p';
-    if (maxH >= 460) return '480p';
+    if (maxW >= 3600 || maxH >= 2000) return '4K';
+    if (maxW >= 1800 || maxH >= 1000) return '1080p';
+    if (maxW >= 1200 || maxH >= 700) return '720p';
+    if (maxW >= 800 || maxH >= 460) return '480p';
     if (maxH > 0) return maxH + 'p';
     return fallback;
   });
@@ -786,18 +835,19 @@ function getStreams(tmdbId, mediaType, seasonNum, episodeNum) {
   var isMovie = String(mediaType || '').toLowerCase() === 'movie';
   var wantS = Number(seasonNum || 1);
   var wantE = Number(episodeNum || 1);
+  var deadline = Date.now() + 13500;
 
   return resolveMeta(tmdbId, isMovie).then(function (meta) {
     if (!meta) return [];
-    return findBestPageHtml(meta, isMovie).then(function (html) {
+    return findBestPageHtml(meta, isMovie, deadline).then(function (html) {
       if (!html) return [];
       var embed = isMovie ? extractMovieEmbed(html) : extractEpisodeEmbed(html, wantS, wantE);
       if (!embed) return [];
-      return resolveByseSources(embed).then(function (sources) {
+      return resolveByseSources(embed, deadline).then(function (sources) {
         if (!sources.length) return [];
         var valid = sources.filter(function (s) { return s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url); });
         return Promise.all(valid.map(function (src) {
-          return detectQuality(src, embed.origin).then(function (quality) {
+          return detectQuality(src, embed.origin, deadline).then(function (quality) {
             return {
               name: 'DesenFlix • Byse',
               title: meta.title + (isMovie ? '' : ' • S' + wantS + 'E' + wantE) + ' • Dublat în Română (' + quality + ' HLS)',
