@@ -292,89 +292,28 @@ function powPreState(pfx) {
 }
 
 function powWord0(st, num) {
-  var a = st[0], b = st[1], c = st[2], d = st[3], t, i, k, x, v, nv;
-  var buf = powBuf;
-  var dg = powDigs;
-  var m32 = imul;
-  var lr = POW_LR;
-  var hr = POW_HR;
-  var n = num, dl = 0;
-  do {
-    dg[dl++] = 48 + (n % 10);
-    n = (n / 10) | 0;
-  } while (n > 0);
-  for (i = dl - 1; i >= 0; i--) {
-    a = (a + dg[i]) | 0; a = (a << 7) | (a >>> 25);
-    a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-    c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-    a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-    c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-  }
-  for (i = 0; i < 8; i++) {
-    a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-    c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-    a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-    c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-  }
-  for (i = 0; i < 512; i++) {
-    a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-    c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-    a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-    c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-    buf[i] = a ^ c;
-  }
-  for (k = 0; k < 2; k++) {
-    v = buf[0];
-    for (i = 0; i < 511; i++) {
-      nv = buf[i + 1];
-      x = (v + buf[v & 511]) | 0;
-      x = ((x << 13) | (x >>> 19)) ^ m32(nv, lr);
-      buf[i] = x;
-      v = nv;
-      a ^= x;
-      a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-      c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-      a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-      c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-    }
-    x = (v + buf[v & 511]) | 0;
-    x = ((x << 13) | (x >>> 19)) ^ m32(buf[0], lr);
-    buf[511] = x;
-    a ^= x;
-    a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-    c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-    a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-    c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-  }
-  a = (a + b) | 0; t = d ^ a; d = (t << 16) | (t >>> 16);
-  c = (c + d) | 0; t = b ^ c; b = (t << 12) | (t >>> 20);
-  a = (a + b) | 0; t = d ^ a; d = (t << 8) | (t >>> 24);
-  c = (c + d) | 0; t = b ^ c; b = (t << 7) | (t >>> 25);
-  var s = a;
-  for (i = 0; i < 64; i++) {
-    v = buf[i];
-    s = (s + v) | 0;
-    s = ((s << 5) | (s >>> 27)) ^ m32(v, hr);
-  }
-  return (s ^ c) >>> 0;
+  var a=st[0],b=st[1],c=st[2],d=st[3],t,i,k,x,v,nv,h,n,dl,buf=powBuf,dg=powDigs,m32=imul;
+  n=num;dl=0;do{dg[dl++]=48+(n%10);n=(n/10)|0;}while(n>0);for(i=dl-1;i>=0;i--){a=(a+dg[i])|0;a=(a<<7)|(a>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);for(i=0;i<512;i+=4){a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+1]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+2]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+3]=a^c;}for(k=0;k<2;k++){v=buf[0];for(i=0;i<510;i+=2){nv=buf[i+1];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[i]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);nv=buf[i+2];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[i+1]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}nv=buf[511];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[510]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(buf[0],-1640531535);buf[511]=x;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);h=a;for(i=0;i<64;i+=4){v=buf[i];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+1];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+2];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+3];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);}
+  return (h^c)>>>0;
 }
-
+function solvePowRange(st, shift, startN, maxN, stopAt) {
+  var s0=st[0],s1=st[1],s2=st[2],s3=st[3],buf=powBuf,dg=powDigs,m32=imul;
+  var a,b,c,d,t,i,k,x,v,nv,h,n,dl,num;
+  for (num = startN; num < maxN; num++) {
+    a=s0;b=s1;c=s2;d=s3;
+    n=num;dl=0;do{dg[dl++]=48+(n%10);n=(n/10)|0;}while(n>0);for(i=dl-1;i>=0;i--){a=(a+dg[i])|0;a=(a<<7)|(a>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);for(i=0;i<512;i+=4){a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+1]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+2]=a^c;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);buf[i+3]=a^c;}for(k=0;k<2;k++){v=buf[0];for(i=0;i<510;i+=2){nv=buf[i+1];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[i]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);nv=buf[i+2];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[i+1]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}nv=buf[511];x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(nv,-1640531535);buf[510]=x;v=nv;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);x=(v+buf[v&511])|0;x=((x<<13)|(x>>>19))^m32(buf[0],-1640531535);buf[511]=x;a^=x;a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);}a=(a+b)|0;t=d^a;d=(t<<16)|(t>>>16);c=(c+d)|0;t=b^c;b=(t<<12)|(t>>>20);a=(a+b)|0;t=d^a;d=(t<<8)|(t>>>24);c=(c+d)|0;t=b^c;b=(t<<7)|(t>>>25);h=a;for(i=0;i<64;i+=4){v=buf[i];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+1];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+2];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);v=buf[i+3];h=(h+v)|0;h=((h<<5)|(h>>>27))^m32(v,-2048144777);}
+    if (((h^c)>>>shift) === 0) return { sol: String(num), nextN: num + 1 };
+    if ((num & 255) === 255 && Date.now() >= stopAt) return { sol: null, nextN: num + 1 };
+  }
+  return { sol: null, nextN: maxN };
+}
 function solvePow(nonce, difficulty, maxMs) {
   var diff = Number(difficulty || 0);
   if (!nonce || diff <= 0) return '0';
   if (diff > 24) return null;
   var limit = (maxMs && maxMs > 0) ? maxMs : 12000;
-  var st = powPreState(nonce + ':');
-  var shift = 32 - diff;
-  var t0 = Date.now();
-  for (var n = 0; n < 350000; n++) {
-    if ((powWord0(st, n) >>> shift) === 0) return String(n);
-    if ((n & 255) === 255 && (Date.now() - t0) > limit) return null;
-  }
-  return null;
+  return solvePowRange(powPreState(nonce + ':'), 32 - diff, 0, 350000, Date.now() + limit).sol;
 }
-
-
 var DF_BASE = 'https://desenefaine.com';
 var DF_UA = (typeof UA !== 'undefined' && UA) ? UA : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 var DF_B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -391,6 +330,9 @@ var DF_LANG_MAP = {
   ja:'JA', jpn:'JA', japanese:'JA'
 };
 var dfTokCache = {};
+var dfPowJobs = {};
+var DF_PRE_ORIGIN = 'https://bysewihe.com';
+var DF_PRE_CODE = '0000000000';
 
 function dfOrigin(u) { var m = String(u || '').match(/^(https?:\/\/[^/?#]+)/i); return m ? m[1] : ''; }
 function dfAbs(u, base) {
@@ -695,28 +637,65 @@ function dfParseM3(txt) {
   var q = (bestW >= 3800 || bestH >= 2100) ? '4K' : (bestW >= 1800 || bestH >= 1000) ? '1080p' : (bestW >= 1200 || bestH >= 700) ? '720p' : (bestH > 0 ? bestH + 'p' : '');
   return { quality: q, bw: bestBw, vr: bestVr, audios: dfUniq(audios), subs: dfUniq(subs) };
 }
-function dfGetToken(origin, code, deadline, forceFresh) {
+function dfTick() {
+  return (typeof setTimeout === 'function') ? new Promise(function(r) { setTimeout(r, 0); }) : Promise.resolve();
+}
+function dfSolveJob(origin, code, deadline, ctl, forceFresh) {
   var c = dfTokCache[origin];
   if (!forceFresh && c && Date.now() < c.exp) return Promise.resolve(c.token);
   var h = { 'User-Agent': DF_UA, 'Referer': origin + '/e/' + code, 'Origin': origin, 'Content-Type': 'application/json', 'Accept': 'application/json' };
-  return dfJson(origin + '/api/videos/' + code + '/embed/captcha', { method: 'POST', headers: h, body: '{}' }).then(function(ch) {
-    if (!ch || !ch.pow_nonce || !ch.pow_token) return '';
-    var budget = Math.max(4000, Math.min(20000, deadline - Date.now() - 2000));
-    return Promise.resolve(solvePow(ch.pow_nonce, ch.pow_difficulty, budget)).then(function(sol) {
-      if (sol === null || sol === undefined || sol === '') return '';
-      return dfJson(origin + '/api/videos/' + code + '/embed/captcha/verify', {
-        method: 'POST', headers: h, body: JSON.stringify({ pow_token: ch.pow_token, solution: String(sol) })
-      }).then(function(vr) {
-        if (vr && vr.status === 'ok' && vr.token) {
-          dfTokCache[origin] = { token: vr.token, exp: Date.now() + Math.max(60, (vr.expires_in || 1200) - 60) * 1000 };
-          return vr.token;
-        }
-        return '';
+  var job = (!forceFresh && dfPowJobs[origin] && Date.now() < dfPowJobs[origin].exp) ? dfPowJobs[origin] : null;
+  var chP = job ? Promise.resolve(job) : dfJson(origin + '/api/videos/' + code + '/embed/captcha', { method: 'POST', headers: h, body: '{}' }).then(function(ch) {
+    if (!ch || !ch.pow_nonce || !ch.pow_token) return null;
+    var j = { code: code, token: ch.pow_token, diff: Number(ch.pow_difficulty || 0), st: powPreState(ch.pow_nonce + ':'), nextN: 0, exp: Date.now() + Math.max(60, (ch.expires_in || 1800) - 90) * 1000 };
+    dfPowJobs[origin] = j;
+    return j;
+  }).catch(function() { return null; });
+  return chP.then(function(j) {
+    if (!j || j.diff > 24) return '';
+    if (j.diff <= 0) return dfVerifyJob(origin, j);
+    var shift = 32 - j.diff, stopAt = deadline - 1100;
+    function chunk() {
+      if ((ctl && ctl.stop) || Date.now() >= stopAt) return Promise.resolve('');
+      return dfTick().then(function() {
+        if ((ctl && ctl.stop) || Date.now() >= stopAt) return '';
+        var end = Math.min(350000, j.nextN + 4096);
+        var res = solvePowRange(j.st, shift, j.nextN, end, stopAt);
+        j.nextN = res.nextN;
+        if (res.sol !== null) return dfVerifyJob(origin, j, res.sol);
+        if (j.nextN >= 350000) { delete dfPowJobs[origin]; return ''; }
+        return chunk();
       });
-    });
-  }).catch(function() { return ''; });
+    }
+    return chunk();
+  });
 }
-function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline) {
+function dfVerifyJob(origin, j, sol) {
+  var h = { 'User-Agent': DF_UA, 'Referer': origin + '/e/' + j.code, 'Origin': origin, 'Content-Type': 'application/json', 'Accept': 'application/json' };
+  return dfJson(origin + '/api/videos/' + j.code + '/embed/captcha/verify', {
+    method: 'POST', headers: h, body: JSON.stringify({ pow_token: j.token, solution: String(sol === undefined ? '0' : sol) })
+  }).then(function(vr) {
+    delete dfPowJobs[origin];
+    if (vr && vr.status === 'ok' && vr.token) {
+      dfTokCache[origin] = { token: vr.token, exp: Date.now() + Math.max(60, (vr.expires_in || 1200) - 60) * 1000 };
+      return vr.token;
+    }
+    return '';
+  }).catch(function() { delete dfPowJobs[origin]; return ''; });
+}
+function dfGetToken(origin, code, deadline, forceFresh, prePowP) {
+  var c = dfTokCache[origin];
+  if (!forceFresh && c && Date.now() < c.exp) return Promise.resolve(c.token);
+  if (forceFresh) delete dfPowJobs[origin];
+  var p = (!forceFresh && prePowP) ? prePowP : Promise.resolve('');
+  return p.then(function(tok) {
+    if (tok) return tok;
+    if (!forceFresh && dfTokCache[origin] && Date.now() < dfTokCache[origin].exp) return dfTokCache[origin].token;
+    if (Date.now() > deadline - 1600) return '';
+    return dfSolveJob(origin, code, deadline, null, forceFresh);
+  });
+}
+function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline, prePowP) {
   var h = { 'User-Agent': DF_UA, 'Referer': embed.origin + '/e/' + embed.code, 'Origin': embed.origin, 'Accept': 'application/json' };
   var setP = dfJson(embed.origin + '/api/videos/' + embed.code + '/embed/settings', { headers: h }).catch(function() { return null; });
   var dlP = dfJson(embed.origin + '/api/videos/' + embed.code + '/downloads', { headers: h }).catch(function() { return null; });
@@ -729,13 +708,13 @@ function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline
     }).then(function(r) {
       if ((r.status === 401 || r.status === 403) && !retried) {
         delete dfTokCache[embed.origin];
-        return dfGetToken(embed.origin, embed.code, deadline, true).then(function(nt) { return doPb(nt, true); });
+        return dfGetToken(embed.origin, embed.code, deadline, true, null).then(function(nt) { return doPb(nt, true); });
       }
       if (!r.ok) return null;
       try { return JSON.parse(r.text); } catch (e) { return null; }
     });
   }
-  return Promise.all([setP, dlP, dfGetToken(embed.origin, embed.code, deadline, false)]).then(function(arr) {
+  return Promise.all([setP, dlP, dfGetToken(embed.origin, embed.code, deadline, false, embed.origin === DF_PRE_ORIGIN ? prePowP : null)]).then(function(arr) {
     var set = arr[0] || {}, dl = arr[1] || {}, tok = arr[2];
     return doPb(tok, false).then(function(data) {
       if (!data) return null;
@@ -782,16 +761,17 @@ function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline
     });
   }).catch(function() { return null; });
 }
-function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, deadline) {
+function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, deadline, prePowP, ctl) {
   var servers = dfExtractServers(pageHtml).filter(function(s) { return s.isByse || !/(player4me|seeksream|streamp2p)/i.test(s.label); }).slice(0, 3);
   var streams = [], idx = 0;
   function step() {
-    if (idx >= servers.length || Date.now() > deadline - 3000) return Promise.resolve(streams);
+    if (idx >= servers.length || Date.now() > deadline - 2200) { if (!streams.length && ctl) ctl.stop = true; return Promise.resolve(streams); }
     var srv = servers[idx++];
     return dfUnwrapTrembed(srv.url, pageUrl).then(function(embUrl) {
       var parsed = dfParseByse(embUrl);
       if (!parsed) return step();
-      return dfResolveByse(parsed, srv, displayTitle, isMovie, wantS, wantE, deadline).then(function(st) {
+      if (parsed.origin !== DF_PRE_ORIGIN && ctl) ctl.stop = true;
+      return dfResolveByse(parsed, srv, displayTitle, isMovie, wantS, wantE, deadline, prePowP).then(function(st) {
         if (st) streams.push(st);
         return step();
       });
@@ -803,17 +783,20 @@ function getStreams(tmdbId, mediaType, seasonNum, episodeNum) {
   var isMovie = String(mediaType || '').toLowerCase() === 'movie';
   var wantS = Number(seasonNum || 1), wantE = Number(episodeNum || 1);
   var deadline = Date.now() + 14200;
+  var ctl = { stop: false };
+  var prePowP = dfSolveJob(DF_PRE_ORIGIN, DF_PRE_CODE, deadline, ctl, false);
   return dfGetMeta(tmdbId, isMovie).then(function(meta) {
-    if (!meta || !meta.queries.length) return [];
+    if (!meta || !meta.queries.length) { ctl.stop = true; return []; }
     return dfFindPage(meta, isMovie, deadline).then(function(page) {
-      if (!page) return [];
-      if (isMovie) return dfResolvePage(page.url, page.html, meta.displayTitle, true, wantS, wantE, deadline);
+      if (!page) { ctl.stop = true; return []; }
+      if (isMovie) return dfResolvePage(page.url, page.html, meta.displayTitle, true, wantS, wantE, deadline, prePowP, ctl);
       var epUrl = dfFindEpisodeUrl(page.html, wantS, wantE);
-      if (!epUrl) return [];
+      if (!epUrl) { ctl.stop = true; return []; }
       return dfFetch(epUrl, { headers: { 'User-Agent': DF_UA, 'Referer': page.url } }).then(function(er) {
-        return er.ok ? dfResolvePage(epUrl, er.text, meta.displayTitle, false, wantS, wantE, deadline) : [];
+        if (!er.ok) { ctl.stop = true; return []; }
+        return dfResolvePage(epUrl, er.text, meta.displayTitle, false, wantS, wantE, deadline, prePowP, ctl);
       });
     });
-  }).catch(function() { return []; });
+  }).catch(function() { ctl.stop = true; return []; });
 }
 module.exports = { getStreams: getStreams };
