@@ -583,12 +583,10 @@ function dfScore(title, slug, year, queries, wantYear) {
   return best;
 }
 function dfFindPage(meta, isMovie, deadline) {
-  var cands = {}, queries = (meta.queries || []).slice(0, 4), i = 0;
-  function nextSearch() {
-    if (i >= queries.length || Date.now() > deadline - 6000) return Promise.resolve();
-    var q = queries[i++];
+  var cands = {}, queries = (meta.queries || []).slice(0, 4);
+  return Promise.all(queries.map(function(q) {
     return dfFetch(DF_BASE + '/?s=' + encodeURIComponent(q), { headers: { 'User-Agent': DF_UA, 'Referer': DF_BASE + '/' } }).then(function(r) {
-      if (!r.ok) return nextSearch();
+      if (!r.ok) return;
       var re = /href="(https:\/\/desenefaine\.com\/(film|serial|anime)\/([^"\/]+)\/)"[\s\S]{0,420}?class="entry-title">([^<]+)</gi, m;
       while ((m = re.exec(r.text)) !== null) {
         var kind = m[2].toLowerCase();
@@ -598,10 +596,8 @@ function dfFindPage(meta, isMovie, deadline) {
           cands[m[1]] = { url: m[1], title: dfEnt(m[4]), slug: m[3], score: sc };
         }
       }
-      return nextSearch();
-    }).catch(function() { return nextSearch(); });
-  }
-  return nextSearch().then(function() {
+    }).catch(function() {});
+  })).then(function() {
     var list = Object.keys(cands).map(function(k) { return cands[k]; }).sort(function(a, b) { return b.score - a.score; }).slice(0, 3);
     var best = null, idx = 0;
     function verify() {
@@ -772,9 +768,12 @@ function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline
         if (mbps) specs.push(mbps + (m.vr ? ' ' + m.vr : ''));
         if (sizeStr) specs.push(sizeStr);
         var hostTag = /bysewihe/i.test(embed.origin) ? 'Bysewihe' : (/bxpway/i.test(embed.origin) ? 'Bxpway' : 'Byse');
+        var tracksLine = 'Sub: ' + subStr + ' \u2022 Audio: ' + audioStr;
+        var specLine = specs.join(' \u2022 ');
         return {
-          name: 'DeseneFaine \u2022 ' + hostTag + ' \u2022 ' + quality,
-          title: displayTitle + (isMovie ? '' : ' S' + wantS + 'E' + wantE) + (specs.length ? ' \u2022 ' + specs.join(' \u2022 ') : '') + '\nAudio: ' + audioStr + ' \u2022 Sub: ' + subStr,
+          name: 'DeseneFaine \u2022 ' + hostTag + ' \u2022 ' + quality + '\n' + tracksLine,
+          title: displayTitle + (isMovie ? '' : ' S' + wantS + 'E' + wantE) + (specLine ? ' \u2022 ' + specLine : '') + '\n' + tracksLine,
+          description: specLine,
           url: m3Url,
           quality: quality,
           headers: { 'User-Agent': DF_UA, 'Referer': embed.origin + '/', 'Origin': embed.origin }
@@ -803,7 +802,7 @@ function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, d
 function getStreams(tmdbId, mediaType, seasonNum, episodeNum) {
   var isMovie = String(mediaType || '').toLowerCase() === 'movie';
   var wantS = Number(seasonNum || 1), wantE = Number(episodeNum || 1);
-  var deadline = Date.now() + 22000;
+  var deadline = Date.now() + 14200;
   return dfGetMeta(tmdbId, isMovie).then(function(meta) {
     if (!meta || !meta.queries.length) return [];
     return dfFindPage(meta, isMovie, deadline).then(function(page) {
