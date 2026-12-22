@@ -22,6 +22,27 @@
       "contentLanguage": [
         "ro"
       ]
+    },
+    {
+      "id": "desenefaine",
+      "name": "DeseneFaine",
+      "description": "Movies & cartoons from desenefaine.com (Bysewihe HLS with pre-play Audio/Sub info)",
+      "version": "1.0.0",
+      "author": "mariancabodia-wq",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/desenefaine.js",
+      "enabled": true,
+      "formats": [
+        "hls"
+      ],
+      "logo": "https://desenefaine.com/favicon.ico",
+      "contentLanguage": [
+        "ro",
+        "en"
+      ]
     }
   ]
 }
