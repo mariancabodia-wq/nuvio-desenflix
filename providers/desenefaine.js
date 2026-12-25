@@ -571,22 +571,29 @@ function dfFindEpisodeUrl(html, wantS, wantE) {
   return '';
 }
 function dfExtractServers(html) {
-  var out = [], seen = {}, re = /data-src="([^"]+)"[\s\S]{0,220}?class="option">([^<]+)/gi, m;
-  while ((m = re.exec(html)) !== null) {
-    var dec = dfEnt(dfB64Decode(m[1])).trim(), lbl = dfEnt(m[2]).trim();
-    if (!/^https?:\/\//i.test(dec) || seen[dec]) continue;
-    seen[dec] = 1;
-    out.push({
-      url: dec, label: lbl,
-      langHint: /rom[aâ]n|dublat|\bro\b/i.test(lbl) ? 'RO' : (/englez|\ben\b/i.test(lbl) ? 'EN' : ''),
-      isByse: /byse|bxpway/i.test(lbl)
-    });
+  var out = [], seen = {}, m;
+  var re = /<button[^>]+data-src=["']([^"']+)["'][^>]*>([\s\S]*?)<\/button>/gi;
+  while ((m = re.exec(html || '')) !== null) {
+    var raw = dfEnt(m[1] || '').trim();
+    if (!raw) continue;
+    var url = dfAbs(raw, DF_BASE);
+    var lbl = dfEnt((m[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+      .replace(/^Player\s*\d+\s*/i, '');
+    if (/^trailer$/i.test(lbl) || /youtube|youtu\.be|vimeo/i.test(url)) continue;
+    if (!seen[url]) {
+      seen[url] = 1;
+      out.push({ url: url, label: lbl || 'Server', isByse: /byse|bxpway|filemoon/i.test(lbl + ' ' + url) });
+    }
   }
   if (!out.length) {
-    var fr = html.match(/<iframe[^>]+src="(https:\/\/desenefaine\.com\/\?trembed=[^"]+)"/i);
-    if (fr) out.push({ url: dfEnt(fr[1]), label: 'Server', langHint: '', isByse: false });
+    var ire = /<iframe[^>]+src=["']([^"']+)["']/gi;
+    while ((m = ire.exec(html || '')) !== null) {
+      var u = dfAbs(dfEnt(m[1] || '').trim(), DF_BASE);
+      if (!u || /youtube|youtu\.be|vimeo/i.test(u) || seen[u]) continue;
+      seen[u] = 1;
+      out.push({ url: u, label: 'Server', isByse: /byse|bxpway/i.test(u) });
+    }
   }
-  out.sort(function(a, b) { return (b.isByse ? 1 : 0) - (a.isByse ? 1 : 0); });
   return out;
 }
 function dfUnwrapTrembed(tUrl, pageUrl) {
@@ -659,7 +666,7 @@ function dfSolveJob(origin, code, deadline, ctl, forceFresh) {
       if ((ctl && ctl.stop) || Date.now() >= stopAt) return Promise.resolve('');
       return dfTick().then(function() {
         if ((ctl && ctl.stop) || Date.now() >= stopAt) return '';
-        var end = Math.min(350000, j.nextN + 4096);
+        var end = Math.min(350000, j.nextN + 1024);
         var res = solvePowRange(j.st, shift, j.nextN, end, stopAt);
         j.nextN = res.nextN;
         if (res.sol !== null) return dfVerifyJob(origin, j, res.sol);
@@ -761,23 +768,97 @@ function dfResolveByse(embed, srv, displayTitle, isMovie, wantS, wantE, deadline
     });
   }).catch(function() { return null; });
 }
-function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, deadline, prePowP, ctl) {
-  var servers = dfExtractServers(pageHtml).filter(function(s) { return s.isByse || !/(player4me|seeksream|streamp2p)/i.test(s.label); }).slice(0, 3);
-  var streams = [], idx = 0;
-  function step() {
-    if (idx >= servers.length || Date.now() > deadline - 2200) { if (!streams.length && ctl) ctl.stop = true; return Promise.resolve(streams); }
-    var srv = servers[idx++];
-    return dfUnwrapTrembed(srv.url, pageUrl).then(function(embUrl) {
-      var parsed = dfParseByse(embUrl);
-      if (!parsed) return step();
-      if (parsed.origin !== DF_PRE_ORIGIN && ctl) ctl.stop = true;
-      return dfResolveByse(parsed, srv, displayTitle, isMovie, wantS, wantE, deadline, prePowP).then(function(st) {
-        if (st) streams.push(st);
-        return step();
+function dfParseDood(url) {
+  var m = String(url || '').match(/^https?:\/\/(?:www\.)?(dood(?:stream)?\.[a-z0-9.-]+|dsvplay\.[a-z0-9.-]+|ds2(?:play|video)\.[a-z0-9.-]+|d0+o?0*d\.[a-z0-9.-]+|my\d*cloud\.[a-z0-9.-]+|do7go\.[a-z0-9.-]+)\/(?:e|d)\/([a-zA-Z0-9]+)/i);
+  if (!m) return null;
+  var host = m[1].toLowerCase(), code = m[2];
+  var target = (/^(?:doodstream\.|my\d*cloud\.)/.test(host) ? 'https://' + host : 'https://doodstream.com') + '/e/' + code;
+  return { host: host, code: code, url: target };
+}
+function dfResolveDood(dood, srv, displayTitle, isMovie, wantS, wantE, deadline) {
+  if (!dood || Date.now() > deadline - 2000) return Promise.resolve(null);
+  return fetch(dood.url, { headers: { 'User-Agent': DF_UA, 'Referer': DF_BASE + '/' } }).then(function(r) {
+    if (!r || !r.ok) return null;
+    var finalUrl = r.url || dood.url;
+    var orig = dfOrigin(finalUrl) || dfOrigin(dood.url) || 'https://doodstream.com';
+    return r.text().then(function(html) {
+      var pm = (html.match(/(\/pass_md5\/[^'"\s)]+)/) || [])[1];
+      if (!pm) return null;
+      var tok = (html.slice(html.indexOf(pm)).match(/[?&]token=([a-zA-Z0-9_-]+)/) || [])[1] || (pm.split('/').pop() || '');
+      if (!tok) return null;
+      var tm = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+      var pTitle = tm ? dfEnt(tm[1]) : '';
+      var qm = pTitle.match(/\b(2160p|4k|1080p|720p|480p|360p)\b/i);
+      var quality = qm ? (/2160|4k/i.test(qm[1]) ? '4K' : qm[1].toLowerCase()) : 'HD';
+      var md5Url = pm.indexOf('http') === 0 ? pm : orig + pm;
+      return fetch(md5Url, { headers: { 'User-Agent': DF_UA, 'Referer': finalUrl } }).then(function(mr) {
+        if (!mr || !mr.ok) return null;
+        return mr.text().then(function(base) {
+          base = String(base || '').trim();
+          if (!/^https?:\/\/\S+$/i.test(base) || /RELOAD/i.test(base)) return null;
+          var abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', rnd = '', i;
+          for (i = 0; i < 10; i++) rnd += abc.charAt(Math.floor(Math.random() * abc.length));
+          var mp4Url = base + rnd + '?token=' + tok + '&expiry=' + Date.now();
+          var tag = /dsv/i.test(srv.label || '') ? 'Dsvplay' : 'DoodStream';
+          return {
+            name: 'DeseneFaine \u2022 ' + tag + ' \u2022 ' + quality + '\nMP4 \u2022 Direct (no PoW)',
+            title: displayTitle + (isMovie ? '' : ' S' + wantS + 'E' + wantE) + ' \u2022 ' + tag + ' MP4',
+            description: 'MP4 \u2022 Direct',
+            url: mp4Url,
+            quality: quality,
+            headers: { 'User-Agent': DF_UA, 'Referer': orig + '/' }
+          };
+        });
       });
-    }).catch(function() { return step(); });
-  }
-  return step();
+    });
+  }).catch(function() { return null; });
+}
+function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, deadline, prePowP, ctl) {
+  var servers = dfExtractServers(pageHtml);
+  if (!servers.length) { if (ctl) ctl.stop = true; return Promise.resolve([]); }
+  return Promise.all(servers.map(function(srv) {
+    if (!/trembed=/i.test(srv.url)) return Promise.resolve({ srv: srv, emb: dfEnt(srv.url) });
+    return dfUnwrapTrembed(srv.url, pageUrl).then(function(emb) {
+      return { srv: srv, emb: dfEnt(emb || '') };
+    }).catch(function() { return { srv: srv, emb: '' }; });
+  })).then(function(list) {
+    var doods = [], byses = [], seenD = {}, seenB = {};
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item.emb) continue;
+      var d = dfParseDood(item.emb);
+      if (d) {
+        if (!seenD[d.code]) { seenD[d.code] = 1; doods.push({ dood: d, srv: item.srv }); }
+        continue;
+      }
+      var b = dfParseByse(item.emb);
+      if (b) {
+        var bk = b.origin + '/' + b.code;
+        if (!seenB[bk]) { seenB[bk] = 1; byses.push({ parsed: b, emb: item.emb, srv: item.srv }); }
+      }
+    }
+    if (!byses.length && ctl) ctl.stop = true;
+    var doodP = doods.length ? Promise.all(doods.map(function(x) {
+      return dfResolveDood(x.dood, x.srv, displayTitle, isMovie, wantS, wantE, deadline);
+    })).then(function(res) { return res.filter(Boolean); }) : Promise.resolve([]);
+    return doodP.then(function(fast) {
+      if (fast.length) { if (ctl) ctl.stop = true; return fast; }
+      var streams = [];
+      function nextByse(idx) {
+        if (idx >= byses.length || Date.now() > deadline - 2200) {
+          if (!streams.length && ctl) ctl.stop = true;
+          return Promise.resolve(streams);
+        }
+        var b = byses[idx];
+        if (b.parsed.origin !== DF_PRE_ORIGIN && ctl) ctl.stop = true;
+        return dfResolveByse(b.parsed, { url: b.emb, label: b.srv.label, isByse: true }, displayTitle, isMovie, wantS, wantE, deadline, prePowP).then(function(st) {
+          if (st) { streams.push(st); if (ctl) ctl.stop = true; return streams; }
+          return nextByse(idx + 1);
+        }).catch(function() { return nextByse(idx + 1); });
+      }
+      return nextByse(0);
+    });
+  }).catch(function() { if (ctl) ctl.stop = true; return []; });
 }
 function getStreams(tmdbId, mediaType, seasonNum, episodeNum) {
   var isMovie = String(mediaType || '').toLowerCase() === 'movie';

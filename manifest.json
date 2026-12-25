@@ -27,7 +27,7 @@
       "id": "desenefaine",
       "name": "DeseneFaine",
       "description": "Movies & cartoons from desenefaine.com (Bysewihe HLS with pre-play Audio/Sub info)",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "author": "mariancabodia-wq",
       "supportedTypes": [
         "movie",
