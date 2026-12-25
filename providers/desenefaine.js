@@ -524,36 +524,109 @@ function dfScore(title, slug, year, queries, wantYear) {
   }
   return best;
 }
+function dfPhraseNorm(str, mode) {
+  var t = dfEnt(String(str || ''))
+    .replace(/&#(\d+);/g, function(_, n) { return String.fromCharCode(Number(n)); })
+    .toLowerCase()
+    .replace(/[\u0103\u00e2]/g, 'a')
+    .replace(/\u00ee/g, 'i')
+    .replace(/[\u0219\u015f]/g, 's')
+    .replace(/[\u021b\u0163]/g, 't');
+  if (mode === 1) t = t.replace(/['\u2018\u2019\u02bc\x60]s\b/g, ' ');
+  else if (mode === 2) t = t.replace(/['\u2018\u2019\u02bc\x60]/g, ' ');
+  else t = t.replace(/['\u2018\u2019\u02bc\x60]/g, '');
+  return t.replace(/[^a-z0-9]+/g, ' ').replace(/^\s+|\s+$/g, '');
+}
+function dfPageMatch(html, queries, metaYear, pageYear) {
+  if (metaYear && pageYear && Math.abs(pageYear - metaYear) > 1) return false;
+  var parts = [], mm, dm, om;
+  if ((mm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i))) parts.push(mm[1]);
+  if ((dm = html.match(/name=["']description["'][^>]*content=["']([^"']+)["']/i))) parts.push(dm[1]);
+  if ((om = html.match(/property=["']og:description["'][^>]*content=["']([^"']+)["']/i))) parts.push(om[1]);
+  var h1i = html.search(/<h1\b/i);
+  var body = h1i >= 0 ? html.slice(h1i) : html;
+  var cut = body.search(/>\s*(?:Similare|Recomandate|Alte filme|Pe aceeasi tema)|<footer\b|class=["'][^"']*(?:related|similar|comments|sidebar)/i);
+  if (cut > 0) body = body.slice(0, cut);
+  body = body.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  parts.push(body.slice(0, 8000));
+  var joined = parts.join(' ');
+  var hay0 = ' ' + dfPhraseNorm(joined, 0) + ' ';
+  var hay1 = ' ' + dfPhraseNorm(joined, 1) + ' ';
+  var hay2 = ' ' + dfPhraseNorm(joined, 2) + ' ';
+  for (var i = 0; i < (queries || []).length; i++) {
+    var q = queries[i] || '';
+    var n0 = dfPhraseNorm(q, 0), n1 = dfPhraseNorm(q, 1), n2 = dfPhraseNorm(q, 2);
+    var words = n0 ? n0.split(' ').length : 0;
+    if (words >= 2) {
+      if ((n0 && hay0.indexOf(' ' + n0 + ' ') >= 0) || (n1 && hay1.indexOf(' ' + n1 + ' ') >= 0) || (n2 && hay2.indexOf(' ' + n2 + ' ') >= 0)) return true;
+    } else if (n0.length >= 4) {
+      if (hay0.indexOf(' titlu original ' + n0 + ' ') >= 0 || hay0.indexOf(' original title ' + n0 + ' ') >= 0) return true;
+    }
+  }
+  return false;
+}
 function dfFindPage(meta, isMovie, deadline) {
-  var cands = {}, queries = (meta.queries || []).slice(0, 4);
+  var cands = {}, rawHits = [], rawSeen = {}, queries = (meta.queries || []).slice(0, 4);
   return Promise.all(queries.map(function(q) {
     return dfFetch(DF_BASE + '/?s=' + encodeURIComponent(q), { headers: { 'User-Agent': DF_UA, 'Referer': DF_BASE + '/' } }).then(function(r) {
       if (!r.ok) return;
-      var re = /href="(https:\/\/desenefaine\.com\/(film|serial|anime)\/([^"\/]+)\/)"[\s\S]{0,420}?class="entry-title">([^<]+)</gi, m;
-      while ((m = re.exec(r.text)) !== null) {
-        var kind = m[2].toLowerCase();
+      var sh = r.text || '';
+      var li = sh.indexOf('id="lista"');
+      var scoped = li >= 0 ? sh.slice(li) : sh;
+      var endI = scoped.search(/<footer\b|id=["']sidebar["']/i);
+      if (endI > 0) scoped = scoped.slice(0, endI);
+      var hasCard = /class=["'][^"']*\bcard\b[^"']*["']/i.test(scoped);
+      var re = /<a\b([^>]*href=["'](https:\/\/desenefaine\.com\/(film|serial|anime)\/([^"'\/]+)\/)["'][^>]*)>([\s\S]*?)<\/a>/gi, m;
+      while ((m = re.exec(scoped)) !== null) {
+        if (hasCard && !/class=["'][^"']*\bcard\b/i.test(m[1])) continue;
+        var kind = m[3].toLowerCase();
         if (isMovie ? kind !== 'film' : kind === 'film') continue;
-        var sc = dfScore(m[4], m[3], 0, meta.queries, 0);
-        if (sc > 0 && (!cands[m[1]] || sc > cands[m[1]].score)) {
-          cands[m[1]] = { url: m[1], title: dfEnt(m[4]), slug: m[3], score: sc };
+        var inner = m[5] || '';
+        var ctitle = (inner.match(/class=["'][^"']*(?:entry-title|card-title|title)[^"']*["'][^>]*>([^<]+)</i) || [])[1]
+          || (inner.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i) || [])[1]
+          || (inner.match(/\balt=["']([^"']+)["']/i) || [])[1]
+          || inner;
+        ctitle = dfEnt(ctitle.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+        var sc = dfScore(ctitle, m[4], 0, meta.queries, 0);
+        if (sc > 0 && (!cands[m[2]] || sc > cands[m[2]].score)) {
+          cands[m[2]] = { url: m[2], title: ctitle, slug: m[4], score: sc };
+        }
+        if (!rawSeen[m[2]] && rawHits.length < 4) {
+          rawSeen[m[2]] = 1;
+          rawHits.push({ url: m[2], title: ctitle, slug: m[4], score: 0 });
         }
       }
     }).catch(function() {});
   })).then(function() {
     var list = Object.keys(cands).map(function(k) { return cands[k]; }).sort(function(a, b) { return b.score - a.score; }).slice(0, 3);
-    var best = null, idx = 0;
-    function verify() {
-      if (idx >= list.length || Date.now() > deadline - 5000) return Promise.resolve(best);
-      var c = list[idx++];
+    var tried = {}, best = null;
+    function checkOne(c) {
+      if (tried[c.url]) return Promise.resolve();
+      tried[c.url] = 1;
       return dfFetch(c.url, { headers: { 'User-Agent': DF_UA, 'Referer': DF_BASE + '/' } }).then(function(r) {
-        if (!r.ok) return verify();
-        var h1 = (r.text.match(/<h1[^>]*>([^<]+)/i) || [])[1] || c.title;
-        var ym = r.text.match(/datePublished["']?\s*[:=]\s*["'](\d{4})/i) || r.text.match(/class="[^"]*year[^"]*"[^>]*>(\d{4})/i) || r.text.match(/og:title"[^>]*content="[^"]*\((\d{4})\)/i);
-        var sc = dfScore(h1, c.slug, ym ? Number(ym[1]) : 0, meta.queries, meta.year);
-        if (sc > 0 && (!best || sc > best.score)) best = { url: c.url, html: r.text, score: sc, title: dfCleanTitle(h1) };
-        if (best && best.score >= 135) return best;
-        return verify();
-      }).catch(function() { return verify(); });
+        if (!r.ok) return;
+        var h1 = (r.text.match(/<h1[^>]*>([^<]+)</i) || [])[1] || c.title;
+        var ym = r.text.match(/datePublished["']?\s*[:=]\s*["'](\d{4})/i)
+          || r.text.match(/class=["'][^"']*year[^"']*["'][^>]*>(\d{4})/i)
+          || r.text.match(/og:title["'][^>]*content=["'][^"']*\((\d{4})\)/i)
+          || r.text.match(/<title[^>]*>[^<]*\((\d{4})\)/i);
+        var py = ym ? Number(ym[1]) : 0;
+        var sc = dfScore(h1, c.slug, py, meta.queries, meta.year);
+        if (sc <= 0 && dfPageMatch(r.text, meta.queries, meta.year, py)) {
+          sc = (py && meta.year && py === meta.year) ? 95 : 70;
+        }
+        if (sc > 0 && (!best || sc > best.score)) {
+          best = { url: c.url, html: r.text, score: sc, title: dfCleanTitle(h1) };
+        }
+      }).catch(function() {});
+    }
+    var idx = 0, rIdx = 0;
+    function verify() {
+      if (Date.now() > deadline - 5000) return Promise.resolve(best);
+      if (best && best.score >= 135) return Promise.resolve(best);
+      if (idx < list.length) return checkOne(list[idx++]).then(verify);
+      if (!best && rIdx < rawHits.length && rIdx < 3) return checkOne(rawHits[rIdx++]).then(verify);
+      return Promise.resolve(best);
     }
     return verify();
   });
