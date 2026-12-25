@@ -635,13 +635,13 @@ function dfFindPage(meta, isMovie, deadline) {
   });
 }
 function dfFindEpisodeUrl(html, wantS, wantE) {
-  var re = /href="(https:\/\/desenefaine\.com\/epi\/([^"\/]+)\/?)"/gi, m;
+  var re = /href=["'](https:\/\/desenefaine\.com\/epi\/([^"'\/]+)\/?)["']/gi, m;
   while ((m = re.exec(html)) !== null) {
     var slug = m[2].toLowerCase(), s = 0, e = 0, x;
-    if ((x = slug.match(/sezon(?:ul)?[\s_-]*(\d+)[\s_/-]*episod(?:ul)?[\s_-]*(\d+)/))) { s = +x[1]; e = +x[2]; }
-    else if ((x = slug.match(/(?:^|-)s(\d+)[\s_.-]*e(\d+)(?:-|$)/))) { s = +x[1]; e = +x[2]; }
-    else if ((x = slug.match(/(?:^|-)(\d+)x(\d+)(?:-|$)/))) { s = +x[1]; e = +x[2]; }
-    else if ((x = slug.match(/episod(?:ul)?[\s_-]*(\d+)/))) { s = 1; e = +x[1]; }
+    if ((x = slug.match(/(?:sezon(?:ul)?|season|sez)[\s_.-]*(\d+)[\s_\/-]*(?:episod(?:ul)?|episode|ep)[\s_.-]*(\d+)/))) { s = +x[1]; e = +x[2]; }
+    else if ((x = slug.match(/(?:^|[-_])s(\d+)[\s_.-]*ep?[\s_.-]*(\d+)(?:[-_]|$)/))) { s = +x[1]; e = +x[2]; }
+    else if ((x = slug.match(/(?:^|[-_])(\d+)x(\d+)(?:[-_]|$)/))) { s = +x[1]; e = +x[2]; }
+    else if ((x = slug.match(/(?:^|[-_])(?:episod(?:ul)?|episode|ep)[\s_.-]*(\d+)(?:[-_]|$)/))) { s = 1; e = +x[1]; }
     if (s === wantS && e === wantE) return m[1];
   }
   return '';
