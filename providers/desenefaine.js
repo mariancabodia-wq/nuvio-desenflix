@@ -583,11 +583,14 @@ function dfFindPage(meta, isMovie, deadline) {
         if (isMovie ? kind !== 'film' : kind === 'film') continue;
         var inner = m[5] || '';
         var ctitle = (inner.match(/class=["'][^"']*(?:entry-title|card-title|title)[^"']*["'][^>]*>([^<]+)</i) || [])[1]
+          || (inner.match(/<b\b[^>]*>([^<]+)<\/b>/i) || [])[1]
           || (inner.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i) || [])[1]
           || (inner.match(/\balt=["']([^"']+)["']/i) || [])[1]
           || inner;
         ctitle = dfEnt(ctitle.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
-        var sc = dfScore(ctitle, m[4], 0, meta.queries, 0);
+        var cym = inner.match(/<small\b[^>]*>[^<]*?(\d{4})/i);
+        var cYear = cym ? Number(cym[1]) : 0;
+        var sc = dfScore(ctitle, m[4], cYear, meta.queries, meta.year);
         if (sc > 0 && (!cands[m[2]] || sc > cands[m[2]].score)) {
           cands[m[2]] = { url: m[2], title: ctitle, slug: m[4], score: sc };
         }
@@ -886,6 +889,99 @@ function dfResolveDood(dood, srv, displayTitle, isMovie, wantS, wantE, deadline)
     });
   }).catch(function() { return null; });
 }
+function dfVoeB64Bytes(str) {
+  var c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var t = String(str || '').replace(/[^A-Za-z0-9+/]/g, '');
+  var out = '', i = 0, n = t.length;
+  while (i < n) {
+    var a = c.indexOf(t.charAt(i++));
+    var b = i < n ? c.indexOf(t.charAt(i++)) : -1;
+    var d = i < n ? c.indexOf(t.charAt(i++)) : -1;
+    var e = i < n ? c.indexOf(t.charAt(i++)) : -1;
+    if (a < 0 || b < 0) break;
+    var x = (a << 18) | (b << 12) | ((d < 0 ? 0 : d) << 6) | (e < 0 ? 0 : e);
+    out += String.fromCharCode((x >> 16) & 255);
+    if (d >= 0) out += String.fromCharCode((x >> 8) & 255);
+    if (e >= 0) out += String.fromCharCode(x & 255);
+  }
+  return out;
+}
+function dfVoeUtf8(b) {
+  var out = '', i = 0, n = b.length;
+  while (i < n) {
+    var c = b.charCodeAt(i++);
+    if (c < 128) out += String.fromCharCode(c);
+    else if (c > 191 && c < 224 && i < n) out += String.fromCharCode(((c & 31) << 6) | (b.charCodeAt(i++) & 63));
+    else if (c > 223 && c < 240 && i + 1 < n) {
+      var c2 = b.charCodeAt(i++), c3 = b.charCodeAt(i++);
+      out += String.fromCharCode(((c & 15) << 12) | ((c2 & 63) << 6) | (c3 & 63));
+    } else if (i + 2 < n) {
+      var d2 = b.charCodeAt(i++), d3 = b.charCodeAt(i++), d4 = b.charCodeAt(i++);
+      var cp = (((c & 7) << 18) | ((d2 & 63) << 12) | ((d3 & 63) << 6) | (d4 & 63)) - 0x10000;
+      out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+    }
+  }
+  return out;
+}
+function dfVoeDecode(raw) {
+  var t = String(raw || '').replace(/[a-zA-Z]/g, function(ch) {
+    var code = ch.charCodeAt(0), base = code <= 90 ? 65 : 97;
+    return String.fromCharCode(((code - base + 13) % 26) + base);
+  });
+  var pats = ['@$', '^^', '~@', '%?', '*~', '*-', '!!', '#&'];
+  for (var i = 0; i < pats.length; i++) t = t.split(pats[i]).join('');
+  t = t.replace(/_/g, '');
+  var s1 = dfVoeB64Bytes(t), s2 = '';
+  for (var j = s1.length - 1; j >= 0; j--) s2 += String.fromCharCode(s1.charCodeAt(j) - 3);
+  return JSON.parse(dfVoeUtf8(dfVoeB64Bytes(s2)));
+}
+function dfIsVoe(emb, srv) {
+  return /(?:^|[^a-z0-9])voe(?:[^a-z0-9]|$)/i.test((srv && srv.label) || '')
+    || /^https?:\/\/(?:www\.)?(?:voe\.[a-z]{2,}|voe(?:un-?block|network|content)[a-z0-9-]*\.[a-z]{2,})\/(?:e|d)\/[a-zA-Z0-9]+/i.test(emb || '');
+}
+function dfResolveVoe(emb, srv, displayTitle, isMovie, wantS, wantE, deadline) {
+  if (!emb || Date.now() > deadline - 2000) return Promise.resolve(null);
+  return fetch(emb, { headers: { 'User-Agent': DF_UA, 'Referer': DF_BASE + '/' } }).then(function(r1) {
+    if (!r1 || !r1.ok) return null;
+    var u1 = r1.url || emb;
+    return r1.text().then(function(h1) {
+      var red = (h1.match(/location\.(?:href|replace)\s*(?:=|\()\s*['"](https?:\/\/[^'"]+)/i) || [])[1];
+      var nextP = red
+        ? fetch(red, { headers: { 'User-Agent': DF_UA, 'Referer': u1 } }).then(function(r2) {
+            if (!r2 || !r2.ok) return null;
+            return r2.text().then(function(h2) { return { url: r2.url || red, html: h2 }; });
+          })
+        : Promise.resolve({ url: u1, html: h1 });
+      return nextP.then(function(page) {
+        if (!page || !page.html) return null;
+        var jm = page.html.match(/<script[^>]+type=["']application\/json["'][^>]*>\s*\[\s*"([^"]+)"\s*\]\s*<\/script>/i);
+        if (!jm) return null;
+        var obj;
+        try { obj = dfVoeDecode(jm[1]); } catch (e) { return null; }
+        if (!obj) return null;
+        var hls = typeof obj.source === 'string' && /^https?:\/\//i.test(obj.source) ? obj.source : '';
+        var mp4 = obj.direct_access_allowed !== false && typeof obj.direct_access_url === 'string' && /^https?:\/\//i.test(obj.direct_access_url) ? obj.direct_access_url : '';
+        var streamUrl = hls || mp4;
+        if (!streamUrl) return null;
+        var isHls = !!hls;
+        var tm = page.html.match(/<title[^>]*>([^<]+)<\/title>/i);
+        var pTitle = String(obj.title || (tm ? dfEnt(tm[1]) : '') || '');
+        var qm = pTitle.match(/\b(2160p|4k|1080p|720p|480p|360p)\b/i);
+        var quality = qm ? (/2160|4k/i.test(qm[1]) ? '4K' : qm[1].toLowerCase()) : 'HD';
+        var orig = dfOrigin(page.url) || dfOrigin(emb) || 'https://voe.sx';
+        var kindLbl = isHls ? 'HLS' : 'MP4';
+        return {
+          name: 'DeseneFaine \u2022 Voe \u2022 ' + quality + '\n' + kindLbl + ' \u2022 Direct (no PoW)',
+          title: displayTitle + (isMovie ? '' : ' S' + wantS + 'E' + wantE) + ' \u2022 Voe ' + kindLbl,
+          description: kindLbl + ' \u2022 Direct',
+          url: streamUrl,
+          quality: quality,
+          headers: { 'User-Agent': DF_UA, 'Referer': orig + '/' }
+        };
+      });
+    });
+  }).catch(function() { return null; });
+}
 function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, deadline, prePowP, ctl) {
   var servers = dfExtractServers(pageHtml);
   if (!servers.length) { if (ctl) ctl.stop = true; return Promise.resolve([]); }
@@ -895,13 +991,17 @@ function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, d
       return { srv: srv, emb: dfEnt(emb || '') };
     }).catch(function() { return { srv: srv, emb: '' }; });
   })).then(function(list) {
-    var doods = [], byses = [], seenD = {}, seenB = {};
+    var doods = [], voes = [], byses = [], seenD = {}, seenV = {}, seenB = {};
     for (var i = 0; i < list.length; i++) {
       var item = list[i];
       if (!item.emb) continue;
       var d = dfParseDood(item.emb);
       if (d) {
         if (!seenD[d.code]) { seenD[d.code] = 1; doods.push({ dood: d, srv: item.srv }); }
+        continue;
+      }
+      if (dfIsVoe(item.emb, item.srv)) {
+        if (!seenV[item.emb]) { seenV[item.emb] = 1; voes.push({ emb: item.emb, srv: item.srv }); }
         continue;
       }
       var b = dfParseByse(item.emb);
@@ -911,10 +1011,17 @@ function dfResolvePage(pageUrl, pageHtml, displayTitle, isMovie, wantS, wantE, d
       }
     }
     if (!byses.length && ctl) ctl.stop = true;
-    var doodP = doods.length ? Promise.all(doods.map(function(x) {
-      return dfResolveDood(x.dood, x.srv, displayTitle, isMovie, wantS, wantE, deadline);
-    })).then(function(res) { return res.filter(Boolean); }) : Promise.resolve([]);
-    return doodP.then(function(fast) {
+    var fastJobs = [];
+    for (var j = 0; j < doods.length; j++) {
+      fastJobs.push(dfResolveDood(doods[j].dood, doods[j].srv, displayTitle, isMovie, wantS, wantE, deadline));
+    }
+    for (var k = 0; k < voes.length; k++) {
+      fastJobs.push(dfResolveVoe(voes[k].emb, voes[k].srv, displayTitle, isMovie, wantS, wantE, deadline));
+    }
+    var fastP = fastJobs.length
+      ? Promise.all(fastJobs).then(function(res) { return res.filter(Boolean); })
+      : Promise.resolve([]);
+    return fastP.then(function(fast) {
       if (fast.length) { if (ctl) ctl.stop = true; return fast; }
       var streams = [];
       function nextByse(idx) {
